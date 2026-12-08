@@ -4,7 +4,7 @@
 
   var U = global.DocTemplates.util;
   var T = global.DocTemplates;
-  var APP_VERSION = 'v0.1.0';
+  var APP_VERSION = 'v0.2.0';
 
   /* ---------------- 小工具 ---------------- */
   function esc(s) {
@@ -216,26 +216,65 @@
   ];
 
   /* ---------------- 版面 ---------------- */
+  function modeText(s) {
+    if (s.mode === 'cloud') return s.readOnly ? '雲端資料（唯讀）' : 'Claude 雲端資料庫．可跨裝置';
+    if (s.mode === 'firebase') return 'Firebase 雲端資料庫．可跨裝置';
+    return '本機瀏覽器儲存';
+  }
+
+  function footHtml(s) {
+    return esc(modeText(s)) +
+      (s.userName ? '<br>' + esc(s.userName) : '') +
+      (s.mode === 'firebase' && s.authUser ?
+        '<br><button class="btn sm" style="margin-top:8px" data-signout="1">登出</button>' : '');
+  }
+
   function renderShell() {
     var s = global.Store.state;
     var nav = VIEWS.map(function (v) {
       return '<button class="nav' + (ui.view === v.id ? ' active' : '') + '" data-view="' + v.id + '">' +
         '<span class="nav-ico">' + v.ico + '</span>' + esc(v.label) + '</button>';
     }).join('');
-    var modeText = s.mode === 'cloud'
-      ? (s.readOnly ? '雲端資料（唯讀）' : '雲端資料庫．可跨裝置')
-      : '本機瀏覽器儲存';
     return '<aside class="sidebar">' +
       '<div class="brand"><b>' + esc((s.config && s.config.orgName) || '新竹社會創新基地') + '</b><span>行政文書系統 ' + APP_VERSION + '</span></div>' +
       nav +
       '<div class="spacer"></div>' +
-      '<div class="side-foot">' + esc(modeText) + (s.userName ? '<br>' + esc(s.userName) : '') + '</div>' +
+      '<div class="side-foot">' + footHtml(s) + '</div>' +
       '</aside><main class="main" id="main"></main>';
+  }
+
+  function renderLogin(app, s) {
+    var waiting = !s.authKnown;
+    app.innerHTML = '<div class="login-wrap"><div class="login-card">' +
+      '<b>' + esc((s.config && s.config.orgName) || '新竹社會創新基地') + '</b>' +
+      '<span>行政文書系統 ' + esc(APP_VERSION) + '</span>' +
+      (waiting
+        ? '<div class="boot-dot" style="margin:22px auto 6px"></div><p class="hint">連線中…</p>'
+        : '<p class="hint" style="margin:14px 0 18px">這套系統的資料存在雲端，請用已開通權限的 Google 帳號登入。</p>' +
+          '<button class="btn primary" id="loginBtn">使用 Google 登入</button>') +
+      (s.authError ? '<div class="banner" style="margin:18px 0 0;text-align:left">' + esc(s.authError) + '</div>' : '') +
+      '</div></div>';
+    if (!waiting) {
+      $('#loginBtn').onclick = function () {
+        var btn = this;
+        btn.disabled = true; btn.textContent = '登入中…';
+        global.Store.signIn().catch(function (err) {
+          btn.disabled = false; btn.textContent = '使用 Google 登入';
+          var code = (err && err.code) || '';
+          if (code === 'auth/popup-closed-by-user') return;
+          toast('登入失敗：' + (code || (err && err.message) || '未知原因'));
+          render();
+        });
+      };
+    }
   }
 
   function render() {
     var app = $('#app');
-    if (!app.firstChild) app.innerHTML = renderShell();
+    var st = global.Store.state;
+    if (st.mode === 'firebase' && !st.authUser) { renderLogin(app, st); return; }
+    if (global.Store.firebaseConfigured() && !st.authKnown && st.mode !== 'cloud') { renderLogin(app, st); return; }
+    if (!app.querySelector('.sidebar')) app.innerHTML = renderShell();
     $$('.nav', app).forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-view') === ui.view);
     });
@@ -243,11 +282,7 @@
     var cfgName = (global.Store.state.config && global.Store.state.config.orgName) || '新竹社會創新基地';
     if (brand && brand.textContent !== cfgName) brand.textContent = cfgName;
     var foot = $('.side-foot', app);
-    if (foot) {
-      var s = global.Store.state;
-      foot.innerHTML = esc(s.mode === 'cloud' ? (s.readOnly ? '雲端資料（唯讀）' : '雲端資料庫．可跨裝置') : '本機瀏覽器儲存') +
-        (s.userName ? '<br>' + esc(s.userName) : '');
-    }
+    if (foot) foot.innerHTML = footHtml(st);
     var main = $('#main');
     main.innerHTML = '';
     if (ui.view === 'dashboard') viewDashboard(main);
@@ -291,7 +326,10 @@
       html += '<div class="banner">雲端資料目前連不上，畫面上的內容可能不是最新的。稍後會自動恢復，不需重新整理。</div>';
     }
     if (s.mode === 'local') {
-      html += '<div class="banner info">目前資料存在這台裝置的瀏覽器裡。若要跨裝置共用，請在 Claude 登入後開啟本頁；或到「設定與備份」匯出 JSON 保存。</div>';
+      html += '<div class="banner info">目前資料存在這台裝置的瀏覽器裡，不會跨裝置共用。要改成雲端，請填好 js/firebase-config.js 的 Firebase 設定；在那之前請到「設定與備份」定期匯出 JSON 保存。</div>';
+    }
+    if (s.authError) {
+      html += '<div class="banner">' + esc(s.authError) + '</div>';
     }
     if (s.readOnly) {
       html += '<div class="banner">你對這份文件的權限是唯讀，可以製作與下載文件，但資料不會存回雲端。</div>';
@@ -694,7 +732,14 @@
       '<p class="hint">' + esc(APP_VERSION) + '｜文件類型 ' + T.types.length + ' 種｜' +
       '程式碼分為 index.html 外殼與 js/docx.js、js/templates.js、js/store.js、js/app.js。' +
       'Word 匯出不依賴外部套件，可直接部署到 GitHub Pages。</p>' +
-      '<p class="inline-note">資料儲存：' + esc(s.mode === 'cloud' ? '本頁雲端資料庫（登入者可跨裝置共用）' : '本機瀏覽器 localStorage') + '。</p></div>';
+      '<p class="inline-note">資料儲存：' + esc(
+        s.mode === 'cloud' ? 'Claude 雲端資料庫（登入者可跨裝置共用）'
+          : s.mode === 'firebase' ? 'Firebase Firestore（' + (s.authUser ? s.authUser.email : '') + '）'
+            : '本機瀏覽器 localStorage'
+      ) + '。</p>' +
+      (s.mode === 'local' && !global.Store.firebaseConfigured()
+        ? '<p class="inline-note">要改用雲端：在 Firebase Console 建專案 → 啟用 Google 登入與 Firestore → 把設定貼進 <code>js/firebase-config.js</code> → 把 <code>firestore.rules</code> 的 allowedEmails 換成承辦人信箱並發布 → 在 Authentication 的授權網域加入本站網域。</p>'
+        : '') + '</div>';
 
     main.innerHTML = html;
     bindFields($('#cfgFields'), draft);
@@ -750,6 +795,10 @@
 
   /* ---------------- 全域事件 ---------------- */
   document.addEventListener('click', function (ev) {
+    if (ev.target.closest && ev.target.closest('[data-signout]')) {
+      global.Store.signOut().then(function () { ui.make = null; ui.teamForm = null; toast('已登出'); });
+      return;
+    }
     var t = ev.target.closest ? ev.target.closest('[data-view],[data-pick-type],[data-edit-team],[data-make-for],[data-make],[data-open-record],[data-dl-record],[data-del-record],[data-back-type]') : null;
     if (!t) return;
     var s = global.Store.state;
@@ -817,10 +866,7 @@
       // 正在填表時不重畫表單，避免打斷輸入
       if (ui.view === 'make' && ui.make) {
         var foot = $('.side-foot');
-        if (foot) {
-          var s = global.Store.state;
-          foot.innerHTML = esc(s.mode === 'cloud' ? (s.readOnly ? '雲端資料（唯讀）' : '雲端資料庫．可跨裝置') : '本機瀏覽器儲存');
-        }
+        if (foot) foot.innerHTML = footHtml(global.Store.state);
         return;
       }
       if (ui.teamForm) return;

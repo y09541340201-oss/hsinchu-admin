@@ -1,4 +1,4 @@
-# 新竹社會創新基地 行政文書系統 v0.1.0
+# 新竹社會創新基地 行政文書系統 v0.2.0
 
 進駐團隊名冊 + 行政文書製作（Word 匯出），純前端，可直接放 GitHub Pages。
 
@@ -10,8 +10,10 @@
 | `css/style.css` | 介面樣式（含深色模式） |
 | `js/docx.js` | 自寫的 .docx 產生器（ZIP + OOXML，不依賴任何外部套件） |
 | `js/templates.js` | 六種文件的欄位定義與內容版型 |
-| `js/store.js` | 資料層：雲端資料庫優先，否則退回瀏覽器 localStorage |
-| `js/app.js` | 介面、路由、預覽與下載 |
+| `js/firebase-config.js` | Firebase 設定（貼上 Console 的 Web 設定；留空則用本機儲存） |
+| `js/store.js` | 資料層：Claude 雲端 → Firebase → 本機瀏覽器，依序自動選用 |
+| `js/app.js` | 介面、路由、登入、預覽與下載 |
+| `firestore.rules` | Firestore 安全規則（白名單帳號才讀得到資料） |
 
 新增一種文件＝只動 `js/templates.js`，在 `TYPES` 陣列加一個物件（`fields` 欄位 + `blocks()` 版型），介面與 Word 匯出會自動支援。
 
@@ -31,7 +33,23 @@
 2. Settings > Pages > Deploy from a branch > `main` / `root`。
 3. 開啟產生的網址即可使用。
 
-GitHub Pages 版本的資料存在使用者自己的瀏覽器（localStorage），換裝置請用「設定與備份」匯出／匯入 JSON。
+## 改用雲端資料（Firebase）
+
+沒做這一段時，資料只存在各自電腦的瀏覽器。要跨裝置共用就照以下步驟：
+
+1. **Firebase Console 建新專案**（建議名稱 Hsinchu Social Innovation Admin）。
+2. **Authentication > Sign-in method > Google**：啟用。
+3. **Firestore Database**：建立資料庫（正式版模式即可，規則下一步會換掉）。
+4. **專案設定 > 你的應用程式 > Web**：建立 Web App，把 Config 六個欄位貼進 `js/firebase-config.js`。
+5. **Firestore Database > 規則**：貼上本專案的 `firestore.rules`，把 `allowedEmails()` 裡的 `change-me@example.com`
+   換成實際承辦人的 Google 帳號（可以多筆，逗號分隔），然後發布。
+6. **Authentication > Settings > Authorized domains**：加入 GitHub Pages 網域
+   （例如 `你的帳號.github.io`）。
+7. 重新整理網站，就會出現 Google 登入畫面；沒有列在白名單裡的帳號登入後讀不到任何資料。
+
+資料表：`adminTeams`（團隊名冊）、`adminRecords`（文件紀錄）、`adminConfig/org`（單位設定）。
+
+填好設定前後都可以用「設定與備份」匯出／匯入 JSON 搬資料。
 
 ## 注意
 

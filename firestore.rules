@@ -1,0 +1,39 @@
+rules_version = '2';
+
+/* 新竹社會創新基地 行政文書系統 — Firestore 安全規則
+   把下面 allowedEmails 換成實際要用的承辦人 Gmail／Google Workspace 帳號，
+   貼到 Firebase Console > Firestore Database > 規則 > 發布。
+   沒有列在清單內的帳號即使登入也讀不到任何資料。 */
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function allowedEmails() {
+      return [
+        'change-me@example.com'
+      ];
+    }
+
+    function isStaff() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in allowedEmails();
+    }
+
+    match /adminTeams/{docId} {
+      allow read, write: if isStaff();
+    }
+
+    match /adminRecords/{docId} {
+      allow read, write: if isStaff();
+    }
+
+    match /adminConfig/{docId} {
+      allow read, write: if isStaff();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
